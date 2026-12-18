@@ -121,8 +121,6 @@ export const usePlanStore = defineStore('plan', {
     },
 
     async deletePlan(id) {
-      this.loading = true;
-      this.error = null;
       try {
         await axios.delete(`/api/plans/${id}`);
         this.plans = this.plans.filter(plan => plan.id !== id);
@@ -130,11 +128,10 @@ export const usePlanStore = defineStore('plan', {
           this.currentPlan = null;
         }
       } catch (error) {
-        this.error = 'プランの削除に失敗しました';
+        // 一覧全体をエラー表示に切り替えないよう、ここで error は設定しない
+        // （呼び出し側でトースト表示する）
         console.error(error);
         throw error;
-      } finally {
-        this.loading = false;
       }
     },
 

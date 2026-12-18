@@ -159,10 +159,28 @@ class Plan extends Model
 
     /**
      * Check if a user can delete this plan
+     *
+     * 一般ユーザーは「自身が作成したプラン」のみ削除できる。
+     * 管理者はすべてのプランを削除できる。
      */
     public function canDelete(?User $user): bool
     {
-        // Same as edit permissions
-        return $this->canEdit($user);
+        // Not authenticated users cannot delete
+        if (!$user) {
+            return false;
+        }
+
+        // Owner can always delete their own plan
+        if ((int)$this->user_id === (int)$user->id) {
+            return true;
+        }
+
+        // Admins can delete all plans
+        if ($user->isAdmin()) {
+            return true;
+        }
+
+        // Other users (including same team members) cannot delete
+        return false;
     }
 }

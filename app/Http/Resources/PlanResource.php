@@ -4,6 +4,7 @@ namespace App\Http\Resources;
 
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
+use Illuminate\Support\Facades\Auth;
 
 class PlanResource extends JsonResource
 {
@@ -14,7 +15,10 @@ class PlanResource extends JsonResource
      */
     public function toArray(Request $request): array
     {
-        $user = $request->user();
+        // 公開ルート（GET /api/plans など）ではデフォルトガード(web)では解決できないため
+        // Sanctum ガードのトークンからユーザーを取得する
+        $user = Auth::guard('sanctum')->user() ?? $request->user();
+        $isOwner = $user !== null && (int)$this->user_id === (int)$user->id;
         
         return [
             'id' => $this->id,
@@ -37,6 +41,7 @@ class PlanResource extends JsonResource
             'updated_at' => $this->updated_at?->toISOString(),
             
             // Add permission flags for frontend
+            'is_owner' => $isOwner,
             'can_view' => $this->canView($user),
             'can_edit' => $this->canEdit($user),
             'can_delete' => $this->canDelete($user),

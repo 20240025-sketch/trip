@@ -171,6 +171,15 @@
                     >
                       ✏️
                     </router-link>
+                    <button 
+                      v-if="canDeletePlan(plan)"
+                      @click.stop="handleDeletePlan(plan)"
+                      :disabled="deletingPlanId === plan.id"
+                      class="px-3 py-2 bg-red-50 text-red-600 font-bold rounded-full hover:bg-red-100 hover:scale-105 transition-all duration-300 disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
+                      title="このプランを削除"
+                    >
+                      {{ deletingPlanId === plan.id ? '⏳' : '🗑️' }}
+                    </button>
                   </div>
                 </div>
               </div>
@@ -265,6 +274,15 @@
                   >
                     ✏️
                   </router-link>
+                  <button 
+                    v-if="canDeletePlan(plan)"
+                    @click.stop="handleDeletePlan(plan)"
+                    :disabled="deletingPlanId === plan.id"
+                    class="px-3 py-2 sm:px-4 sm:py-3 bg-red-50 text-red-600 font-bold rounded-full hover:bg-red-100 hover:scale-105 transition-all duration-300 disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
+                    title="このプランを削除"
+                  >
+                    {{ deletingPlanId === plan.id ? '⏳' : '🗑️' }}
+                  </button>
                 </div>
               </div>
             </div>
@@ -334,22 +352,40 @@
 <script setup>
 import { ref, onMounted } from 'vue';
 import { usePlanStore } from '@/stores/planStore';
+import { useAuthStore } from '@/stores/authStore';
+import { useUiStore } from '@/stores/uiStore';
 import axios from 'axios';
 
 const planStore = usePlanStore();
+const authStore = useAuthStore();
+const uiStore = useUiStore();
 const searchQuery = ref('');
 const folders = ref([]);
 const showFolderModal = ref(false);
 const newFolderName = ref('');
 const newFolderIsPrivate = ref(false);
+const deletingPlanId = ref(null);
 
 // Load folders from API
 const loadFolders = async () => {
   try {
+    // 展開中のフォルダ状態を保持する（プラン削除後も開いたままにするため）
+    const expandedIds = new Set(folders.value.filter(f => f.expanded).map(f => f.id));
+
     const response = await axios.get('/api/folders');
     folders.value = response.data.map(folder => ({
       ...folder,
-      expanded: false
+      expanded: expandedIds.has(folder.id)
+    }));
+
+    // 展開中のフォルダに含まれるプランも再取得する
+    await Promise.all(folders.value.filter(f => f.expanded).map(async (folder) => {
+      try {
+        const folderResponse = await axios.get(`/api/folders/${folder.id}`);
+        folder.plans = folderResponse.data.plans;
+      } catch (error) {
+        console.error('Failed to load folder plans:', error);
+      }
     }));
   } catch (error) {
     console.error('Failed to load folders:', error);
@@ -511,6 +547,46 @@ const changePage = (page) => {
 const handlePlanClick = (plan) => {
   // Pre-load the plan data for instant display
   planStore.setCurrentPlan(plan);
+};
+
+// 削除ボタンを表示するのは「自身が作成したプラン」だけ（管理者は全プラン削除可能）
+const canDeletePlan = (plan) => {
+  if (!authStore.isAuthenticated) return false;
+
+  // 作成者本人
+  if (plan.is_owner === true) return true;
+
+  // 管理者（後方互換: is_owner が無い古いレスポンスにも can_delete で対応）
+  if (authStore.user?.is_admin === true) {
+    return plan.can_delete !== false;
+  }
+
+  return plan.can_delete === true && plan.user_id === authStore.user?.id;
+};
+
+// プラン削除（一覧から直接削除）
+const handleDeletePlan = async (plan) => {
+  if (!confirm(`「${plan.title}」を削除しますか？\nこの操作は取り消せません。`)) {
+    return;
+  }
+
+  deletingPlanId.value = plan.id;
+
+  try {
+    await planStore.deletePlan(plan.id);
+    uiStore.showSuccess('プランを削除しました');
+
+    // フォルダ内のプラン一覧・件数と一覧の件数を更新
+    await Promise.all([
+      loadFolders(),
+      planStore.fetchPlans(planStore.pagination.currentPage, searchQuery.value),
+    ]);
+  } catch (error) {
+    console.error('Failed to delete plan:', error);
+    uiStore.showError(error.response?.data?.message || 'プランの削除に失敗しました');
+  } finally {
+    deletingPlanId.value = null;
+  }
 };
 
 onMounted(() => {

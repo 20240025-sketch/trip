@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Http\Resources\PlanResource;
 use App\Models\Folder;
 use App\Models\Plan;
 use Illuminate\Http\JsonResponse;
@@ -114,6 +115,8 @@ class FolderController extends Controller
             } else {
                 $query->where('is_public', true);
             }
+            // 一覧カードの表示と削除権限判定に必要なリレーション
+            $query->with(['images', 'user']);
         }]);
         
         return response()->json([
@@ -123,7 +126,7 @@ class FolderController extends Controller
             'order' => $folder->order,
             'plan_count' => $folder->plans->count(),
             'is_owner' => $user && $folder->user_id === $user->id,
-            'plans' => $folder->plans,
+            'plans' => PlanResource::collection($folder->plans),
             'created_at' => $folder->created_at->toISOString(),
         ]);
     }
